@@ -1,0 +1,395 @@
+/***************************************************************************
+ *   Copyright (C) 2026 by pilar                                           *
+ *   pilarb@unex.es                                                        *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include "painter.h"
+
+// #define WITH_SSE
+
+
+void painter::borrar(uchar *img, uchar color) {
+    asm volatile(
+    "movq %[img], %%rdi;"    // dirImg = img;
+    "movb %[color], %%al;"
+    "movl $(640*480), %%ecx;"// nP = 640*480;
+    "rep stosb"              // For loop
+
+    :
+    : [img]"m" (img), [color]"m" (color)
+    : "rdi", "rax", "rcx", "memory"
+    );
+}
+
+void painter::modoLibre(uchar * img, int cI, int fI, int grosor, uchar color) {
+    asm volatile(
+    "mov %[img], %%rsi ;"
+    "mov %[cI], %%ebx ;"
+    "mov %[fI], %%eax ;"
+    "mov %[grosor], %%ecx ;"
+    "mov %[color], %%dl ;"
+    "imul $640, %%eax ;"
+    "add %%ebx, %%eax ;"
+    "movsx %%eax, %%rax;"
+    "add %%rax, %%rsi ;"
+    "mov $0, %%eax	;"
+"bModoLapizFilas:"
+    "mov $0, %%rbx	;"
+    "bModoLapizColumnas:"
+        "mov %%dl, (%%rsi, %%rbx) ;"
+        "inc %%rbx ;"
+        "cmp %%ecx, %%ebx ;"
+        "jl bModoLapizColumnas ;"
+    "add $640, %%rsi ;"
+    "inc %%eax ;"
+    "cmp %%ecx, %%eax ;"
+    "jl bModoLapizFilas ;"
+    :
+    : [img]"m" (img), [cI]"m" (cI), [fI]"m" (fI), [grosor]"m" (grosor), [color]"m" (color)
+    : "%rax","%rbx", "%rcx", "%rdx", "%rsi", "memory"
+    );
+}
+
+
+void painter::linea(uchar * img, int c1, int f1, int c2, int f2, int grosor, uchar color) {
+    asm volatile(
+    "movq %[img], %%rdi;"// dirImg = img;
+    "movl %[c2], %%r8d;"
+    "subl %[c1], %%r8d;" // dC = c2 - c1;
+    "movl %[f2], %%r9d;"
+    "subl %[f1], %%r9d;" // dF = f2 - f1;
+    "cmpl %%r9d, %%r8d;"
+    "jle higherThanLonger;"
+
+"longerThanHigher:"      // if (dC > dF)
+    "movl %[c1], %%ebx;" // c=c1;
+    "colLoop:"
+        "movl %%ebx, %%eax;" // f = c
+        "subl %[c1], %%eax;" // f = c - c1
+        "imull %%r9d;"       // f = (c - c1)*dF
+        "idivl %%r8d;"       // f = ((c - c1)*dF)/dC
+        "addl %[f1], %%eax;" // f = ((c - c1)*dF)/dC + f1;
+        "movl %%eax, %%edx;"
+        "imull $640, %%edx;" // offLinea = f*640
+        "addl %%ebx, %%edx;" // offLinea = f*640 + c;
+        "movsx %%edx, %%rdx;"
+        "xorl %%ecx, %%ecx;" // g=0
+        "movb %[color], %%r10b;"
+        "colThicknessLoop:"
+            "movb %%r10b, (%%rdi, %%rdx);"   // [dirImg + offLinea] = color;
+            "addq $640, %%rdx;"              // offLinea = offLinea + 640;
+            "addl $1, %%eax;"                // f++;
+
+            "addl $1, %%ecx;"                // g++
+            "cmpl %[grosor], %%ecx;"
+            "jge colLoopCondCheck;"
+            "cmpl $480, %%eax;"
+            "jl colThicknessLoop;"            // g<grosor && f<480;
+        "colLoopCondCheck:"
+        "addl $1, %%ebx;"    // c++
+        "cmpl %[c2], %%ebx;"
+        "jl colLoop;"        // c<c2;
+"higherThanLonger:"      // if (dC <= dF)
+    "movl %[f1], %%ebx;"     // f=f1;
+    "rowLoop:"
+        "movl %%ebx, %%eax;" // c = f
+        "subl %[f1], %%eax;" // c = f - f1
+        "imull %%r8d;"       // c = (f - f1)*dC
+        "idivl %%r9d;"       // c = ((f - f1)*dC)/dF
+        "addl %[c1], %%eax;" // c = ((f - f1)*dC)/dF + c1;
+        "movl %%ebx, %%edx;"
+        "imull $640, %%edx;" // offLinea = f*640
+        "addl %%eax, %%edx;" // offLinea = f*640 + c;
+        "movsx %%edx, %%rdx;"
+        "xorl %%ecx, %%ecx;" // g=0
+        "movb %[color], %%r10b;"
+        "rowThicknessLoop:"
+            "movb %%r10b, (%%rdi, %%rdx);" // [dirImg + offLinea] = color;
+            "addq $1, %%rdx;"              // offLinea++
+            "addl $1, %%eax;"              // c++;
+
+            "addl $1, %%ecx;"              // g++
+            "cmpl %[grosor], %%ecx;"
+            "jge rowLoopCondCheck;"
+            "cmpl $640, %%eax;"
+            "jl rowThicknessLoop;"         // g<grosor && c<640
+        "rowLoopCondCheck:"
+        "addl $1, %%ebx;"    // f++
+        "cmpl %[f2], %%ebx;"
+        "jl rowLoop;"        // f<f2;
+
+    :
+    : [img]"m" (img), [c1]"m" (c1), [f1]"m" (f1), [c2]"m" (c2), [f2]"m" (f2), [grosor]"m" (grosor), [color]"m" (color)
+    : "rax", "rbx", "rcx", "rdx", "r8", "r9", "r10", "memory"
+    );
+}
+
+void painter::rectangulo(uchar * img, int c1, int f1, int c2, int f2, int grosor, uchar color) {
+    asm volatile(
+    "movq %[img], %%rdi;" // dirImg = img;
+    "movl %[c1], %%ecx;"  // c=c1;
+"loopCols:"
+    "movl %[f1], %%edx;"  // offLinea = f1
+    "imull $640, %%edx;"  // offLInea = f1*640
+    "addl %%ecx, %%edx;"  // offLinea = f1*640 + c;
+    "movsx %%edx, %%rdx;"
+    "movb %[color], %%r8b;"
+    "movl %[f1], %%eax;"  // f=f1;
+    "loopUpperLine:"
+        "movl %%eax, %%r9d;"          // f1
+        "movb %%r8b, (%%rdi, %%rdx);" // [dirImg+offLinea] = color;
+        "addq $640, %%rdx;"           // offLinea = offLinea + 640;
+
+        "addl $1, %%eax;"              // f++
+        "addl %[grosor], %%r9d;"       // f1+grosor
+        "cmpl %%r9d, %%eax;"
+        "jge exitUpperLineLoop;"
+        "cmpl $480, %%eax;"
+        "jl loopUpperLine;"            // f<f1+grosor && f<480;
+    "exitUpperLineLoop:"
+
+    "movl %[f2], %%edx;"  // offLinea = f2
+    "imull $640, %%edx;"  // offLinea = f2*640
+    "addl %%ecx, %%edx;"  // offLinea = f2*640 + c;
+    "movsx %%edx, %%rdx;"
+    "movl %[f2], %%eax;"  // f=f2;
+    "loopLowerLine:"
+        "movl %%eax, %%r9d;"           // f2
+        "movb %%r8b, (%%rdi, %%rdx);"  // [dirImg+offLinea] = color;
+        "addq $640, %%rdx;"            // offLinea = offLinea + 640;
+
+        "addl $1, %%eax;"              // f++
+        "addl %[grosor], %%r9d;"       // f2+grosor
+        "cmpl %%r9d, %%eax;"           // f<f2+grosor
+        "jge exitLoopLowerLine;"
+        "cmpl $480, %%eax;"
+        "jl loopLowerLine;"            // f<f2+grosor && f<480
+    "exitLoopLowerLine:"
+
+    "addl $1, %%ecx;"    // c++
+    "cmpl %[c2], %%ecx;"
+    "jle loopCols;"      // c<=c2;
+
+    "movl %[f1], %%ecx;" // f=f1
+"loopRows:"
+    "cmpl $480, %%ecx;"
+    "jge end;"
+    "movl %%ecx, %%edx;" // offLine = f
+    "imull $640, %%edx;" // offLine = f*640
+    "movl %%edx, %%r10d;"
+    "addl %[c1], %%edx;" // offLine = f*640 + c1;
+    "movsx %%edx, %%rdx;"
+    "movb %[color], %%r8b;"
+    "movl %[c1], %%eax;" // c=c1
+    "loopLeftSide:"
+        "movl %%eax, %%r9d;"          // c1
+        "movb %%r8b, (%%rdi, %%rdx);" // [dirImg+offLinea] = color;
+        "addq $1, %%rdx;"             // offLinea++;
+
+        "addl $1, %%eax;"             // c++
+        "addl %[grosor], %%r9d;"      // c1+grosor
+        "cmpl %%r9d, %%eax;"
+        "jge exitLoopLeftSide;"
+        "cmpl $640, %%eax;"
+        "jl loopLeftSide;"            // c<c1+grosor && c<640;
+    "exitLoopLeftSide:"
+
+    "addl %[c2], %%r10d;"     // offLinea = f*640 + c2;
+    "movl %%r10d, %%edx;"
+    "movsx %%edx, %%rdx;"
+    "movl %[c2], %%eax;"      // c=c2
+    "loopRightSide:"
+        "movl %%eax, %%r9d;"          // c2
+        "movb %%r8b, (%%rdi, %%rdx);" // [dirImg+offLinea] = color;
+        "addq $1, %%rdx;"             // offLinea++;
+
+        "addl $1, %%eax;"             // c++
+        "addl %[grosor], %%r9d;"      // c2+grosor
+        "cmpl %%r9d, %%eax;"
+        "jge exitLoopRightSide;"
+        "cmpl $640, %%eax;"
+        "jl loopRightSide;"           // c<c2+grosor && c<640
+    "exitLoopRightSide:"
+    "addl $1, %%ecx;"         // f++
+    "movl %[f2], %%r9d;"      // f2
+    "addl %[grosor], %%r9d;"  // f2+grosor
+    "cmpl %%r9d, %%ecx;"
+    "jl loopRows;"            // f<f2+grosor;
+"end:"
+    :
+    : [img]"m" (img), [c1]"m" (c1), [f1]"m" (f1), [c2]"m" (c2), [f2]"m" (f2), [grosor]"m" (grosor), [color]"m" (color)
+    : "rax", "rbx", "rcx", "rdx", "r8", "r9", "r10", "memory"
+    );
+}
+
+
+void painter::circulo(uchar * img, int c_c, int f_c, int r, int grosor, uchar color) {
+    asm volatile(
+    "movq %[img], %%rdi;"     // dirImg = img;
+    "movl %[f_c], %%r8d;"     // fI = f_c
+    "movl %%r8d, %%r9d;"      // fF = f_c
+    "movl %[c_c], %%r10d;"    // cI = c_c
+    "movl %%r10d, %%r11d;"    // cF = c_c
+    "movl %[r], %%eax;"
+    "subl %%eax, %%r8d;"      // fI = f_c - r;
+    "addl %%eax, %%r9d;"      // fF = f_c + r;
+    "subl %%eax, %%r10d;"     // cI = c_c - r;
+    "addl %%eax, %%r11d;"     // cF = c_c + r;
+    "movl %%eax, %%r12d;"     // r2 = r
+    "imull %%r12d, %%r12d;"   // r2 = r*r;
+    "movl %%eax, %%r13d;"     // rg2 = r
+    "subl %[grosor], %%r13d;" // rg2 = r-grosor
+    "imull %%r13d, %%r13d;"   // rg2 = (r-grosor)*(r-gorsor);
+    "movb %[color], %%r14b;"
+    "movl %%r8d, %%eax;"      // f=fI;
+    "rowsLoop:"
+        "movl %%r10d, %%ebx;"    // c=cI;
+        "colsLoop:"
+            "movl %%ebx, %%ecx;"    // d2(1) = c
+            "movl %%eax, %%edx;"    // d2(2) = f
+            "subl %[c_c], %%ecx;"   // d1(1) = c-c_c
+            "imull %%ecx, %%ecx;"   // d1(1) = (c-c_c)*(c-c_c)
+            "subl %[f_c], %%edx;"   // d2(2) = f-f_c
+            "imull %%edx, %%edx;"   // d2(2) = (f-f_c)*(f-f_c)
+            "addl %%edx, %%ecx;"    // d2 = (c-c_c)*(c-c_c) + (f-f_c)*(f-f_c);
+            "cmpl %%r12d, %%ecx;"
+            "jg exitColsLoop;"
+            "cmpl %%r13d, %%ecx;"
+            "jl exitColsLoop;"      // d2<=r2 && d2>=rg2
+            "movl %%eax, %%edx;"    // offCirculo = f
+            "imull $640, %%edx;"    // offCirculo = f*640
+            "addl %%ebx, %%edx;"    // offCirculo = f*640 + c;
+            "movsx %%edx, %%rdx;"
+            "movb %%r14b, (%%rdi, %%rdx);" // [dirImg+offCirculo] = color;
+        "exitColsLoop:"
+        "addl $1, %%ebx;"       // c++
+        "cmpl %%r11d, %%ecx;"
+        "jle colsLoop;"         // c<=cF;
+    "addl $1, %%eax;"       // f++
+    "cmpl %%r9d, %%eax;"
+    "jle rowsLoop;"         // f<=fF;
+
+    :
+    : [img]"m" (img), [c_c]"m" (c_c), [f_c]"m" (f_c), [r]"m" (r), [grosor]"m" (grosor), [color]"m" (color)
+    : "rax", "rbx", "rcx", "rdx", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "memory"
+    );
+}
+
+
+void painter::rellenar(uchar * img, int c, int f, uchar color) {
+    asm volatile(
+        ";"
+
+        :
+        : [img]"m" (img), [c]"m" (c), [f]"m" (f), [color]"m" (color)
+        : "memory"
+
+    );
+}
+
+
+
+void painter::copiar(uchar * img, uchar * buffer, int c, int f, int w, int h) {
+#ifndef WITH_SSE
+    asm volatile(
+        ";"
+
+        :
+        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h)
+        : "memory"
+
+    );
+#else
+    asm volatile(
+        ";"
+
+        :
+        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h)
+        : "memory"
+
+    );
+
+#endif
+
+}
+
+void painter::cortar(uchar * img, uchar * buffer, int c, int f, int w, int h, uchar cFondo) {
+#ifndef WITH_SSE
+    asm volatile(
+        ";"
+
+        :
+        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h), [cFondo]"m" (cFondo)
+        : "memory"
+
+    );
+#else
+    asm volatile(
+        ";"
+
+        :
+        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h), [cFondo]"m" (cFondo)
+        : "memory"
+
+    );
+#endif
+}
+
+void painter::pegar(uchar * img, uchar * buffer, int c, int f, int w, int h) {
+#ifndef WITH_SSE
+    asm volatile(
+        ";"
+
+        :
+        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h)
+        : "memory"
+
+    );
+#else
+    asm volatile(
+        ";"
+
+        :
+        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h)
+        : "memory"
+
+    );
+#endif
+}
+
+void painter::pegarEspecial(uchar * img, uchar * buffer, int c, int f, int w, int h, uchar color) {
+#ifndef WITH_SSE
+    asm volatile(
+        ";"
+
+        :
+        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h), [color]"m" (color)
+        : "memory"
+
+    );
+#else
+    asm volatile(
+        ";"
+
+        :
+        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h), [color]"m" (color)
+        : "memory"
+
+    );
+#endif
+}
