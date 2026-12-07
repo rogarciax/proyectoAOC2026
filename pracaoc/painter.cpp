@@ -150,13 +150,13 @@ void painter::rectangulo(uchar * img, int c1, int f1, int c2, int f2, int grosor
     "movsx %%edx, %%rdx;"
     "movb %[color], %%r8b;"
     "movl %[f1], %%eax;"  // f=f1;
+    "movl %%eax, %%r9d;"  // f1
+    "addl %[grosor], %%r9d;" // f1+grosor
     "loopUpperLine:"
-        "movl %%eax, %%r9d;"          // f1
         "movb %%r8b, (%%rdi, %%rdx);" // [dirImg+offLinea] = color;
         "addq $640, %%rdx;"           // offLinea = offLinea + 640;
 
         "addl $1, %%eax;"              // f++
-        "addl %[grosor], %%r9d;"       // f1+grosor
         "cmpl %%r9d, %%eax;"
         "jge exitUpperLineLoop;"
         "cmpl $480, %%eax;"
@@ -168,13 +168,13 @@ void painter::rectangulo(uchar * img, int c1, int f1, int c2, int f2, int grosor
     "addl %%ecx, %%edx;"  // offLinea = f2*640 + c;
     "movsx %%edx, %%rdx;"
     "movl %[f2], %%eax;"  // f=f2;
+    "movl %%eax, %%r9d;"  // f2
+    "addl %[grosor], %%r9d;"// f2+grosor
     "loopLowerLine:"
-        "movl %%eax, %%r9d;"           // f2
         "movb %%r8b, (%%rdi, %%rdx);"  // [dirImg+offLinea] = color;
         "addq $640, %%rdx;"            // offLinea = offLinea + 640;
 
         "addl $1, %%eax;"              // f++
-        "addl %[grosor], %%r9d;"       // f2+grosor
         "cmpl %%r9d, %%eax;"           // f<f2+grosor
         "jge exitLoopLowerLine;"
         "cmpl $480, %%eax;"
@@ -196,13 +196,13 @@ void painter::rectangulo(uchar * img, int c1, int f1, int c2, int f2, int grosor
     "movsx %%edx, %%rdx;"
     "movb %[color], %%r8b;"
     "movl %[c1], %%eax;" // c=c1
+    "movl %%eax, %%r9d;" // c1
+    "addl %[grosor], %%r9d;"// c1+grosor
     "loopLeftSide:"
-        "movl %%eax, %%r9d;"          // c1
         "movb %%r8b, (%%rdi, %%rdx);" // [dirImg+offLinea] = color;
         "addq $1, %%rdx;"             // offLinea++;
 
         "addl $1, %%eax;"             // c++
-        "addl %[grosor], %%r9d;"      // c1+grosor
         "cmpl %%r9d, %%eax;"
         "jge exitLoopLeftSide;"
         "cmpl $640, %%eax;"
@@ -213,13 +213,13 @@ void painter::rectangulo(uchar * img, int c1, int f1, int c2, int f2, int grosor
     "movl %%r10d, %%edx;"
     "movsx %%edx, %%rdx;"
     "movl %[c2], %%eax;"      // c=c2
+    "movl %%eax, %%r9d;"      // c2
+    "addl %[grosor], %%r9d;"  // c2+grosor
     "loopRightSide:"
-        "movl %%eax, %%r9d;"          // c2
         "movb %%r8b, (%%rdi, %%rdx);" // [dirImg+offLinea] = color;
         "addq $1, %%rdx;"             // offLinea++;
 
         "addl $1, %%eax;"             // c++
-        "addl %[grosor], %%r9d;"      // c2+grosor
         "cmpl %%r9d, %%eax;"
         "jge exitLoopRightSide;"
         "cmpl $640, %%eax;"
@@ -257,28 +257,28 @@ void painter::circulo(uchar * img, int c_c, int f_c, int r, int grosor, uchar co
     "imull %%r13d, %%r13d;"   // rg2 = (r-grosor)*(r-gorsor);
     "movb %[color], %%r14b;"
     "movl %%r8d, %%eax;"      // f=fI;
-    "rowsLoop:"
-        "movl %%r10d, %%ebx;"    // c=cI;
-        "colsLoop:"
-            "movl %%ebx, %%ecx;"    // d2(1) = c
-            "movl %%eax, %%edx;"    // d2(2) = f
-            "subl %[c_c], %%ecx;"   // d1(1) = c-c_c
-            "imull %%ecx, %%ecx;"   // d1(1) = (c-c_c)*(c-c_c)
-            "subl %[f_c], %%edx;"   // d2(2) = f-f_c
-            "imull %%edx, %%edx;"   // d2(2) = (f-f_c)*(f-f_c)
-            "addl %%edx, %%ecx;"    // d2 = (c-c_c)*(c-c_c) + (f-f_c)*(f-f_c);
-            "cmpl %%r12d, %%ecx;"
-            "jg exitColsLoop;"
-            "cmpl %%r13d, %%ecx;"
-            "jl exitColsLoop;"      // d2<=r2 && d2>=rg2
-            "movl %%eax, %%edx;"    // offCirculo = f
-            "imull $640, %%edx;"    // offCirculo = f*640
-            "addl %%ebx, %%edx;"    // offCirculo = f*640 + c;
-            "movsx %%edx, %%rdx;"
-            "movb %%r14b, (%%rdi, %%rdx);" // [dirImg+offCirculo] = color;
+"rowsLoop:"
+    "movl %%r10d, %%ebx;"    // c=cI;
+    "colsLoop:"
+        "movl %%ebx, %%ecx;"    // d2(1) = c
+        "movl %%eax, %%edx;"    // d2(2) = f
+        "subl %[c_c], %%ecx;"   // d1(1) = c-c_c
+        "imull %%ecx, %%ecx;"   // d1(1) = (c-c_c)*(c-c_c)
+        "subl %[f_c], %%edx;"   // d2(2) = f-f_c
+        "imull %%edx, %%edx;"   // d2(2) = (f-f_c)*(f-f_c)
+        "addl %%edx, %%ecx;"    // d2 = (c-c_c)*(c-c_c) + (f-f_c)*(f-f_c);
+        "cmpl %%r12d, %%ecx;"
+        "jg exitColsLoop;"
+        "cmpl %%r13d, %%ecx;"
+        "jl exitColsLoop;"      // d2<=r2 && d2>=rg2
+        "movl %%eax, %%edx;"    // offCirculo = f
+        "imull $640, %%edx;"    // offCirculo = f*640
+        "addl %%ebx, %%edx;"    // offCirculo = f*640 + c;
+        "movsx %%edx, %%rdx;"
+        "movb %%r14b, (%%rdi, %%rdx);" // [dirImg+offCirculo] = color;
         "exitColsLoop:"
         "addl $1, %%ebx;"       // c++
-        "cmpl %%r11d, %%ecx;"
+        "cmpl %%r11d, %%ebx;"
         "jle colsLoop;"         // c<=cF;
     "addl $1, %%eax;"       // f++
     "cmpl %%r9d, %%eax;"
