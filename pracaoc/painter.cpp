@@ -293,12 +293,77 @@ void painter::circulo(uchar * img, int c_c, int f_c, int r, int grosor, uchar co
 
 void painter::rellenar(uchar * img, int c, int f, uchar color) {
     asm volatile(
-        ";"
+    "movq %[img], %%rdi;" // dirImg = [img]
+    "movl %[f], %%ebx;" // offPixel = f
+    "imull $640, %%ebx;" // offPixel = f*640
+    "addl %[c], %%ebx;" // offPixel = f*640 + c;
+    "movsx %%ebx, %%rbx;"
+    "movb (%%rdi, %%rbx), %%dl;" // colorAct = [dirImg+offPixel];
+    "movb %[color], %%r10b;" // color (for future calls)
+    "cmpb %%r10b, %%dl;"
+    "je endFill;"
 
-        :
-        : [img]"m" (img), [c]"m" (c), [f]"m" (f), [color]"m" (color)
-        : "memory"
+    "movl %[f], %%r8d;" // f
+    "movl %[c], %%r9d;" // c
 
+"floodFill:" // if (colorAct!=color)
+    "movl %%r8d, %%ebx;" // offPixel = f
+    "imull $640, %%ebx;" // offPixel = f*640
+    "addl %%r9d, %%ebx;" // offPixel = f*640 + c;
+    "movsx %%ebx, %%rbx;"
+    "movb (%%rdi, %%rbx), %%dl;" // colorAct = [dirImg+offPixel];
+    "movb %%r10b, (%%rdi, %%rbx);" // [dirImg+offPixel] = color;
+
+    "checkTopNeigh:"
+    "cmpl $0, %%r8d;"
+    "jle checkLeftNeigh;"
+    "cmpb %%dl, -640(%%rdi, %%rbx);"
+    "jne checkLeftNeigh;" // f>0 && [dirImg+offPixel-640]==colorAct;
+
+    "decl %%r8d;" // f--;
+    "call floodFill;" // flodFill(dirImg, c, f, color);
+    "incl %%r8d;" // f++;
+
+
+    "checkLeftNeigh:"
+    "cmpl $0, %%r9d;"
+    "jle checkRightNeigh;"
+    "cmpb %%dl, -1(%%rdi, %%rbx);"
+    "jne checkRightNeigh;" // c>0 && [dirImg+offPixel-1]==colorAct;
+
+    "decl %%r9d;" // c--;
+    "call floodFill;" // flodFill(dirImg, c, f, color);
+    "incl %%r9d;" // c++;
+
+
+    "checkRightNeigh:"
+    "cmpl $640, %%r9d;"
+    "jge checkBottomNeigh;"
+    "cmpb %%dl, 1(%%rdi, %%rbx);"
+    "jne checkBottomNeigh;" // c<639 && [dirImg+offPixel+1]==colorAct;
+
+    "incl %%r9d;" // c++;
+    "call floodFill;" // flodFill(dirImg, c, f, color);
+    "decl %%r9d;" // c--;
+
+
+    "checkBottomNeigh:"
+    "cmpl $480, %%r8d;"
+    "jge endFloodFill;"
+    "cmpb %%dl, 640(%%rdi, %%rbx);"
+    "jne endFloodFill;" // f<479 && [dirImg+offPixel+640]==colorAct;
+
+    "incl %%r8d;" // f++;
+    "call floodFill;" // flodFill(dirImg, c, f, color);
+    "decl %%r8d;" // f--;
+
+"endFloodFill:"
+    "ret;" // return from the recursive method
+
+"endFill:" // if (colorAct==color)
+    :
+    : [img]"m" (img), [c]"m" (c), [f]"m" (f), [color]"m" (color)
+    : "rbx", "rdx", "rdi", "r8", "r9", "r10", "memory"
     );
 }
 
