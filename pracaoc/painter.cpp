@@ -20,7 +20,7 @@
 
 #include "painter.h"
 
-// #define WITH_SSE
+#define WITH_SSE
 
 
 void painter::borrar(uchar *img, uchar color) {
@@ -32,7 +32,7 @@ void painter::borrar(uchar *img, uchar color) {
 
     :
     : [img]"m" (img), [color]"m" (color)
-    : "rdi", "rax", "rcx", "memory"
+    : "%rdi", "%rax", "%rcx", "memory"
     );
 }
 
@@ -138,7 +138,7 @@ void painter::linea(uchar * img, int c1, int f1, int c2, int f2, int grosor, uch
 "endLine:"
     :
     : [img]"m" (img), [c1]"m" (c1), [f1]"m" (f1), [c2]"m" (c2), [f2]"m" (f2), [grosor]"m" (grosor), [color]"m" (color)
-    : "rax", "rbx", "rcx", "rdx", "r8", "r9", "r10", "memory"
+    : "%rax", "%rbx", "%rcx", "%rdx", "%r8", "%r9", "%r10", "memory"
     );
 }
 
@@ -236,7 +236,7 @@ void painter::rectangulo(uchar * img, int c1, int f1, int c2, int f2, int grosor
 "endRect:"
     :
     : [img]"m" (img), [c1]"m" (c1), [f1]"m" (f1), [c2]"m" (c2), [f2]"m" (f2), [grosor]"m" (grosor), [color]"m" (color)
-    : "rax", "rbx", "rcx", "rdx", "r8", "r9", "r10", "memory"
+    : "%rax", "%rbx", "%rcx", "%rdx", "%r8", "%r9", "%r10", "memory"
     );
 }
 
@@ -289,7 +289,7 @@ void painter::circulo(uchar * img, int c_c, int f_c, int r, int grosor, uchar co
 
     :
     : [img]"m" (img), [c_c]"m" (c_c), [f_c]"m" (f_c), [r]"m" (r), [grosor]"m" (grosor), [color]"m" (color)
-    : "rax", "rbx", "rcx", "rdx", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "memory"
+    : "%rax", "%rbx", "%rcx", "%rdx", "%r8", "%r9", "%r10", "%r11", "%r12", "%r13", "%r14", "memory"
     );
 }
 
@@ -385,7 +385,7 @@ void painter::rellenar(uchar * img, int c, int f, uchar color) {
 "endFill:"
     :
     : [img]"m" (img), [c]"m" (c), [f]"m" (f), [color]"m" (color)
-    : "rbx", "rdx", "rdi", "r8", "r9", "r10", "memory"
+    : "%rbx", "%rdx", "%rdi", "%r8", "%r9", "%r10", "memory"
     );
 }
 
@@ -427,20 +427,63 @@ void painter::copiar(uchar * img, uchar * buffer, int c, int f, int w, int h) {
 
     :
     : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h)
-    : "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "memory"
+    : "%rax", "%rbx", "%rcx", "%rdx", "%rsi", "%rdi", "memory"
     );
 #else
     asm volatile(
-        ";"
+    "movq %[img], %%rsi;" // dirImg = img;
+    "movl %[f], %%eax;"
+    "imull $640, %%eax;"
+    "movsx %%eax, %%rax;"
+    "addq %%rax, %%rsi;" // dirImg = dirImg + f*640;
+    "movq %[buffer], %%rdi;" // dirBuffer = buffer;
 
-        :
-        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h)
-        : "memory"
+    "movl %[w], %%eax;"
+    "cltd;"
+    "movl $16, %%ebx;"
+    "idivl %%ebx;" // eax = n iteraciones vectoriales
+                   // edx = n iteraciones secuenciales
+    "movl %%edx, %%r9d;"
+    "movl %%eax, %%r8d;"
+    "movsx %%r8d, %%r8;"
 
+    "xorl %%eax, %%eax;" // cF=0;
+"copyRowsLoop:"
+    "movl %[c], %%ebx;"
+    "movsx %%ebx, %%rbx;"
+    "movq %%r8, %%rcx;"
+
+    "copyColsVecLoop:"
+        "movdqu (%%rsi, %%rbx), %%xmm0;"
+        "movdqu %%xmm0, (%%rdi);" // [dirBuffer] = [dirImg+offC];
+        "addq $16, %%rdi;" // dirBuffer++;
+        "addq $16, %%rbx;" // offC++;
+        "loop copyColsVecLoop;"
+
+    "xorl %%edx, %%edx;"
+    "copyColsSeqLoop:"
+        "movb (%%rsi, %%rbx), %%r10b;"
+        "movb %%r10b, (%%rdi);" // [dirBuffer] = [dirImg+offC];
+        "incq %%rdi;" // dirBuffer++;
+        "incq %%rbx;" // offC++;
+
+        "condCopyColsSeqLoop:"
+        "incl %%edx;" // cC++
+        "cmpl %%r9d, %%edx;"
+        "jl copyColsSeqLoop;" // cC<w;
+
+    "addq $640, %%rsi;" // dirImg = dirImg + 640
+
+    "condCopyRowsLoop:"
+    "incl %%eax;" // cF++
+    "cmpl %[h], %%eax;"
+    "jl copyRowsLoop;" // cF<h;
+
+    :
+    : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h)
+    : "%rax", "%rbx", "%rbx", "%rdx", "%r8", "%r9", "%r10", "memory"
     );
-
 #endif
-
 }
 
 void painter::cortar(uchar * img, uchar * buffer, int c, int f, int w, int h, uchar cFondo) {
@@ -481,17 +524,75 @@ void painter::cortar(uchar * img, uchar * buffer, int c, int f, int w, int h, uc
 
     :
     : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h), [cFondo]"m" (cFondo)
-    : "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "memory"
+    : "%rax", "%rbx", "%rcx", "%rdx", "%rsi", "%rdi", "memory"
 
     );
 #else
     asm volatile(
-        ";"
+    "movq %[img], %%rsi;" // dirImg = img;
+    "movl %[f], %%eax;"
+    "imull $640, %%eax;"
+    "movsx %%eax, %%rax;"
+    "addq %%rax, %%rsi;" // dirImg = dirImg + f*640;
+    "movq %[buffer], %%rdi;" // dirBuffer = buffer;
 
-        :
-        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h), [cFondo]"m" (cFondo)
-        : "memory"
+    "movl %[w], %%eax;"
+    "cltd;"
+    "movl $16, %%ebx;"
+    "idivl %%ebx;" // eax = n iteraciones vectoriales
+                   // edx = n iteraciones secuenciales
+    "movl %%edx, %%r9d;"
+    "movl %%eax, %%r8d;"
+    "movsx %%r8d, %%r8;"
 
+    "movl %[cFondo], %%r10d;"
+    "movl %%r10d, %%r11d;" // cFondo
+    "shll $8, %%r11d;"
+    "addl %%r10d, %%r11d;"
+    "shll $8, %%r11d;"
+    "addl %%r10d, %%r11d;" //          <------------------4B------------------>
+    "shll $8, %%r11d;"     //          <-- 1B --><-- 1B --><-- 1B --><-- 1B -->
+    "addl %%r10d, %%r11d;" // %r11d <- [ cFondo ][ cFondo ][ cFondo ][ cFondo ]
+    "pinsrd $0, %%r11d, %%xmm0;"
+    "pshufd $0, %%xmm0, %%xmm0;"
+    "movb %[cFondo], %%r11b;"
+
+    "xorl %%eax, %%eax;" // cF=0;
+"cutRowsLoop:"
+    "movl %[c], %%ebx;"
+    "movsx %%ebx, %%rbx;"
+    "movq %%r8, %%rcx;"
+    "cutColsVecLoop:"
+        "movdqu (%%rsi, %%rbx), %%xmm1;"
+        "movdqu %%xmm1, (%%rdi);" // [dirBuffer] = [dirImg+offC];
+        "movdqu %%xmm0, (%%rsi, %%rbx);" // [dirImg+offC] = cFondo;
+        "addq $16, %%rdi;" // dirBuffer++;
+        "addq $16, %%rbx;" // offC++;
+        "loop cutColsVecLoop;"
+
+    "xorl %%edx, %%edx;"
+    "cutColsSeqLoop:"
+        "movb (%%rsi, %%rbx), %%r10b;"
+        "movb %%r10b, (%%rdi);" // [dirBuffer] = [dirImg+offC];
+        "movb %%r11b, (%%rsi, %%rbx);" // [dirImg+offC] = cFondo;
+        "incq %%rdi;" // dirBuffer++;
+        "incq %%rbx;" // offC++;
+
+        "condCutColsSeqLoop:"
+        "incl %%edx;" // cC++
+        "cmpl %%r9d, %%edx;"
+        "jl cutColsSeqLoop;" // cC<w;
+
+    "addq $640, %%rsi;" // dirImg = dirImg + 640
+
+    "condCutRowsLoop:"
+    "incl %%eax;" // cF++
+    "cmpl %[h], %%eax;"
+    "jl cutRowsLoop;" // cF<h;
+
+    :
+    : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h), [cFondo]"m" (cFondo)
+    : "%rax", "%rbx", "%rbx", "%rdx", "%r8", "%r9", "%r10", "%r11", "memory"
     );
 #endif
 }
@@ -553,16 +654,82 @@ void painter::pegar(uchar * img, uchar * buffer, int c, int f, int w, int h) {
 
     :
     : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h)
-    : "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "memory"
+    : "%rax", "%rbx", "%rcx", "%rdx", "%rsi", "%rdi", "%r8", "%r9", "%r10", "memory"
     );
 #else
     asm volatile(
-        ";"
+    "movq %[img], %%rdi;" // dirImg = img;
+    "movl %[f], %%eax;"
+    "imull $640, %%eax;"
+    "movsx %%eax, %%rax;"
+    "addq %%rax, %%rdi;" // dirImg = dirImg + f*640;
+    "movq %[buffer], %%rsi;" // dirBuffer = buffer;
 
-        :
-        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h)
-        : "memory"
+    "movl %[h], %%r8d;" // hMax = h;
+    "movl %[f], %%eax;" // f
+    "addl %%r8d, %%eax;" // f+hMax
+    "cmpl $480, %%eax;"
+    "jle ifNotHOF;" // if (f+hMax)>480
+    "movl $480, %%r8d;"
+    "subl %[f], %%r8d;" // hMax = 480-f;
+"ifNotHOF:"
+    "movl %[w], %%r9d;" // wMax = w;
+    "movl %[c], %%eax;" // c
+    "addl %%r9d, %%eax;" // c+wMax
+    "cmpl $640, %%eax;"
+    "jle ifNotVOF;" // if (c+wMax)>640
+    "movl $640, %%r9d;"
+    "subl %[c], %%r9d;" // wMax = 640-c;
+"ifNotVOF:"
+    "movl %[w], %%r10d;" // addBuffer = w
+    "subl %%r9d, %%r10d;" // addBuffer = w-wMax;
+    "movsx %%r10d, %%r10;"
 
+    "movl %%r9d, %%eax;"
+    "cltd;"
+    "movl $16, %%ebx;"
+    "idivl %%ebx;" // eax = n iteraciones vectoriales
+                   // edx = n iteraciones secuenciales
+    "movl %%eax, %%r9d;"
+    "movsx %%r9d, %%r9;"
+    "movl %%edx, %%r11d;"
+
+    "xorl %%eax, %%eax;" // cF = 0;
+"pasteRowsLoop:"
+    "movl %[c], %%ebx;" // offC = c;
+    "movsx %%ebx, %%rbx;"
+    "movq %%r9, %%rcx;"
+
+    "pasteVecColsLoop:"
+        "movdqu (%%rsi), %%xmm0;"
+        "movdqu %%xmm0, (%%rdi, %%rbx);" // [dirImg+offC] = [dirBuffer];
+        "addq $16, %%rsi;" // dirBuffer++;
+        "addq $16, %%rbx;" // offC++;
+        "loop pasteVecColsLoop;" // cC<(wMax - seqIters)
+
+    "xorl %%edx, %%edx;" // cC = 0;
+    "pasteSeqColsLoop:"
+        "movb (%%rsi), %%r12b;"
+        "movb %%r12b, (%%rdi, %%rbx);" // [dirImg+offC] = [dirBuffer];
+        "incq %%rsi;" // dirBuffer++;
+        "incq %%rbx;" // offC++;
+
+        "condPasteColsLoop:"
+        "incl %%edx;" // cC++
+        "cmpl %%r11d, %%edx;"
+        "jl pasteSeqColsLoop;" // cC<(wMax - 16*vecIters);
+
+    "addq %%r10, %%rsi;" // dirBuffer = dirBuffer + addBuffer;
+    "addq $640, %%rdi;" // dirImg = dirImg + 640
+
+    "condPasteRowsLoop:"
+    "incl %%eax;" // cF++
+    "cmpl %%r8d, %%eax;"
+    "jl pasteRowsLoop;" // cF<hMax;
+
+    :
+    : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h)
+    : "%rax", "%rbx", "%rcx", "%rdx", "%rsi", "%rdi", "%r8", "%r9", "%r10", "%r11", "%r12", "memory"
     );
 #endif
 }
@@ -628,15 +795,107 @@ void painter::pegarEspecial(uchar * img, uchar * buffer, int c, int f, int w, in
 
     :
     : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h), [color]"m" (color)
-    : "memory"
+    : "%rax", "%rbx", "%rcx", "%rdx", "%rsi", "%rdi", "%r8", "%r9", "%r10", "memory"
     );
 #else
     asm volatile(
-        ";"
+    "movq %[img], %%rdi;" // dirImg = img;
+    "movl %[f], %%eax;"
+    "imull $640, %%eax;"
+    "movsx %%eax, %%rax;"
+    "addq %%rax, %%rdi;" // dirImg = dirImg + f*640;
+    "movq %[buffer], %%rsi;" // dirBuffer = buffer;
 
-        :
-        : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h), [color]"m" (color)
-        : "memory"
+    "movl %[h], %%r8d;" // hMax = h;
+    "movl %[f], %%eax;" // f
+    "addl %%r8d, %%eax;" // f+hMax
+    "cmpl $480, %%eax;"
+    "jle ifNotHOF;" // if (f+hMax)>480
+    "movl $480, %%r8d;"
+    "subl %[f], %%r8d;" // hMax = 480-f;
+"ifNotEHOF:"
+    "movl %[w], %%r9d;" // wMax = w;
+    "movl %[c], %%eax;" // c
+    "addl %%r9d, %%eax;" // c+wMax
+    "cmpl $640, %%eax;"
+    "jle ifNotVOF;" // if (c+wMax)>640
+    "movl $640, %%r9d;"
+    "subl %[c], %%r9d;" // wMax = 640-c;
+"ifNotEVOF:"
+    "movl %[w], %%r10d;" // addBuffer = w
+    "subl %%r9d, %%r10d;" // addBuffer = w-wMax;
+    "movsx %%r10d, %%r10;"
+
+    "movl %[color], %%r11d;" // color
+    "movl %%r11d, %%r12d;"
+    "shll $8, %%r12d;"
+    "addl %%r11d, %%r12d;"
+    "shll $8, %%r12d;"
+    "addl %%r11d, %%r12d;" //          <----------------4B---------------->
+    "shll $8, %%r12d;"     //          <---1B--><-- 1B--><---1B--><---1B-->
+    "addl %%r11d, %%r12d;" // %r11d <- [ color ][ color ][ color ][ color ]
+    "pinsrd $0, %%r12d, %%xmm0;"
+    "pshufd $0, %%xmm0, %%xmm0;"
+
+    "movl %%r9d, %%eax;"
+    "cltd;"
+    "movl $16, %%ebx;"
+    "idivl %%ebx;" // eax = n iteraciones vectoriales
+                   // edx = n iteraciones secuenciales
+    "movl %%eax, %%r9d;"
+    "movsx %%r9d, %%r9;"
+    "movl %%edx, %%r11d;"
+
+    "xorl %%eax, %%eax;" // cF = 0;
+"epasteRowsLoop:"
+    "movl %[c], %%ebx;" // offC = c;
+    "movsx %%ebx, %%rbx;"
+    "movq %%r9, %%rcx;"
+
+    // "epasteVecColsLoop:"
+    //     "movdqu (%%rsi), %%xmm1;"
+    //     "movdqu %%xmm1, %%xmm2;"
+    //     "pcmpeqb %%xmm0, %%xmm2;" // %xmm2 <- if ([dirBuffer]==color) -1,
+    //                               //          else 0
+    //     "movdqu %%xmm2, %%xmm3;"
+    //     "pand %%xmm0, %%xmm3;" // %xmm3 <- if ([dirBuffer]==color) color,
+    //                            //          else 0
+    //     "pandn %%xmm1, %%xmm2;" // %xmm2 <- if ([dirBuffer]==color) 0,
+    //                             //          else [dirBuffer]
+    //     "por %%xmm3, %%xmm2;" // %xmm2 <- if ([dirBuffer]==color) color,
+    //                           //          else [dirBuffer]
+    //     "movdqu %%xmm2, (%%rdi, %%rbx);" // [dirImg+offC] = [dirBuffer];
+    //     "addq $16, %%rsi;" // dirBuffer++;
+    //     "addq $16, %%rbx;" // offC++;
+    //     "loop epasteVecColsLoop;" // cC<(wMax - seqIters)
+
+    "xorl %%edx, %%edx;" // cC = 0;
+    "epasteSeqColsLoop:"
+        "movb (%%rsi), %%r12b;"
+        "cmpb %[color], %%r12b;"
+        "je ifColEq;" // if ([dirBuffer]!=color)
+        "movb $7, (%%rdi, %%rbx);" // [dirImg+offC] = [dirBuffer];
+
+        "ifColEq:"
+        "incq %%rsi;" // dirBuffer++;
+        "incq %%rbx;" // offC++;
+
+        "condEpasteColsLoop:"
+        "incl %%edx;" // cC++
+        "cmpl %%r11d, %%edx;"
+        "jl epasteSeqColsLoop;" // cC<(wMax - 16*vecIters);
+
+    "addq %%r10, %%rsi;" // dirBuffer = dirBuffer + addBuffer;
+    "addq $640, %%rdi;" // dirImg = dirImg + 640
+
+    "condEpasteRowsLoop:"
+    "incl %%eax;" // cF++
+    "cmpl %%r8d, %%eax;"
+    "jl epasteRowsLoop;" // cF<hMax;
+
+    :
+    : [img]"m" (img), [buffer]"m" (buffer), [c]"m" (c), [f]"m" (f), [w]"m" (w), [h]"m" (h), [color]"m" (color)
+    : "%rax", "%rbx", "%rcx", "%rdx", "%rsi", "%rdi", "%r8", "%r9", "%r10", "%r11", "%r12", "memory"
 
     );
 #endif
