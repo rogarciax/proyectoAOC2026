@@ -810,7 +810,7 @@ void painter::pegarEspecial(uchar * img, uchar * buffer, int c, int f, int w, in
     "movl %[f], %%eax;" // f
     "addl %%r8d, %%eax;" // f+hMax
     "cmpl $480, %%eax;"
-    "jle ifNotHOF;" // if (f+hMax)>480
+    "jle ifNotEHOF;" // if (f+hMax)>480
     "movl $480, %%r8d;"
     "subl %[f], %%r8d;" // hMax = 480-f;
 "ifNotEHOF:"
@@ -818,7 +818,7 @@ void painter::pegarEspecial(uchar * img, uchar * buffer, int c, int f, int w, in
     "movl %[c], %%eax;" // c
     "addl %%r9d, %%eax;" // c+wMax
     "cmpl $640, %%eax;"
-    "jle ifNotVOF;" // if (c+wMax)>640
+    "jle ifNotEVOF;" // if (c+wMax)>640
     "movl $640, %%r9d;"
     "subl %[c], %%r9d;" // wMax = 640-c;
 "ifNotEVOF:"
@@ -852,29 +852,30 @@ void painter::pegarEspecial(uchar * img, uchar * buffer, int c, int f, int w, in
     "movsx %%ebx, %%rbx;"
     "movq %%r9, %%rcx;"
 
-    // "epasteVecColsLoop:"
-    //     "movdqu (%%rsi), %%xmm1;"
-    //     "movdqu %%xmm1, %%xmm2;"
-    //     "pcmpeqb %%xmm0, %%xmm2;" // %xmm2 <- if ([dirBuffer]==color) -1,
-    //                               //          else 0
-    //     "movdqu %%xmm2, %%xmm3;"
-    //     "pand %%xmm0, %%xmm3;" // %xmm3 <- if ([dirBuffer]==color) color,
-    //                            //          else 0
-    //     "pandn %%xmm1, %%xmm2;" // %xmm2 <- if ([dirBuffer]==color) 0,
-    //                             //          else [dirBuffer]
-    //     "por %%xmm3, %%xmm2;" // %xmm2 <- if ([dirBuffer]==color) color,
-    //                           //          else [dirBuffer]
-    //     "movdqu %%xmm2, (%%rdi, %%rbx);" // [dirImg+offC] = [dirBuffer];
-    //     "addq $16, %%rsi;" // dirBuffer++;
-    //     "addq $16, %%rbx;" // offC++;
-    //     "loop epasteVecColsLoop;" // cC<(wMax - seqIters)
+    "epasteVecColsLoop:"
+        "movdqu (%%rsi), %%xmm1;"
+        "movdqu %%xmm1, %%xmm2;"
+        "pcmpeqb %%xmm0, %%xmm2;" // %xmm2 <- if ([dirBuffer]==color) -1,
+                                  //          else 0
+        "movdqu %%xmm2, %%xmm3;"
+        "movdqu (%%rdi, %%rbx), %%xmm4;"
+        "pand %%xmm4, %%xmm3;" // %xmm3 <- if ([dirBuffer]==color) [dirImg+offC],
+                               //          else 0
+        "pandn %%xmm1, %%xmm2;" // %xmm2 <- if ([dirBuffer]==color) 0,
+                                //          else [dirBuffer]
+        "por %%xmm3, %%xmm2;" // %xmm2 <- if ([dirBuffer]==color) [dirImg+offC],
+                              //          else [dirBuffer]
+        "movdqu %%xmm2, (%%rdi, %%rbx);" // [dirImg+offC] = [dirBuffer];
+        "addq $16, %%rsi;" // dirBuffer++;
+        "addq $16, %%rbx;" // offC++;
+        "loop epasteVecColsLoop;" // cC<(wMax - seqIters)
 
     "xorl %%edx, %%edx;" // cC = 0;
     "epasteSeqColsLoop:"
         "movb (%%rsi), %%r12b;"
         "cmpb %[color], %%r12b;"
         "je ifColEq;" // if ([dirBuffer]!=color)
-        "movb $7, (%%rdi, %%rbx);" // [dirImg+offC] = [dirBuffer];
+        "movb %%r12b, (%%rdi, %%rbx);" // [dirImg+offC] = [dirBuffer];
 
         "ifColEq:"
         "incq %%rsi;" // dirBuffer++;
